@@ -1,0 +1,60 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      httpclient:
+        connect-timeout: 10000  # 10s — fail fast if host unreachable
+        response-timeout: 120s  # 2 min — covers Render free-tier cold starts (up to 90s)
+        pool:
+          max-idle-time: 10s       # evict connections idle longer than 10s (Render closes them ~15s)
+          max-life-time: 60s       # recycle connections after 60s regardless
+          eviction-interval: 15s   # background sweep every 15s to remove stale connections
+      routes:
+        # Auth routes (no JWT required for signup/login)
+        - id: identity-service
+          uri: ${IDENTITY_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/auth/**
+          filters:
+            - name: Retry
+              args:
+                retries: 1
+                methods: POST,GET
+
+        # Product routes (JWT required — enforced by Spring Security)
+        - id: product-service
+          uri: ${PRODUCT_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/products/**
+
+        # Stock/Inventory routes (JWT required — enforced by Spring Security)
+        - id: inventory-service
+          uri: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+          predicates:
+            - Path=/stock/**
+
+        # Order routes (JWT required — enforced by Spring Security)
+        - id: order-service
+          uri: ${ORDER_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/orders/**
+
+supabase:
+  url: ${SUPABASE_URL}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    com.ecommerce: DEBUG
+    org.springframework.cloud.gateway: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
